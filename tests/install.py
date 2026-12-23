@@ -205,7 +205,8 @@ class Installation(unittest.TestCase):
         self.assertIn("scripts/analyze.ts", names)
         self.assertIn("scripts/report.sh", names)
         for name in ("src", "Cargo.toml", "Cargo.lock", "tests", ".github", "release.toml",
-                     "scripts/check-release.sh", "scripts/package-release.sh", "unwanted-source.rs"):
+                     "scripts/pre-release.sh", "scripts/validate.sh",
+                     "scripts/package-release.sh", "unwanted-source.rs"):
             self.assertNotIn(name, names)
         expected = archive.with_name(archive.name + ".sha256").read_text().split()[0]
         self.assertEqual(hashlib.sha256(archive.read_bytes()).hexdigest(), expected)
