@@ -31,6 +31,7 @@ Older Git tags have no corresponding published release notes in this changelog.
   dependencies itself.
 - `cargo-release` (this configuration was validated with 1.1.7).
 - Git commit/tag signing configured with an available signing key.
+- An authenticated GitHub CLI (`gh`), which the release hook uses to check CI.
 - Permission to push `master` and version tags to `origin`.
 
 Run the following release commands from the repository root.
@@ -46,6 +47,9 @@ git pull --ff-only
 git status --short --branch
 ```
 
+Push `master` and wait for its CI run to pass; the release hook refuses a commit
+without one.
+
 Choose an explicit version. The commands below use `0.4.1` as an example;
 substitute the intended version throughout. Do not edit the Cargo version or
 rename the `Unreleased` heading manually.
@@ -56,7 +60,8 @@ cargo release 0.4.1
 
 This defaults to a dry run. Review the planned version, changelog replacements,
 commit, tag, and push. The pre-release hook refuses missing or empty release
-notes, then runs [`scripts/validate.sh`](../scripts/validate.sh): formatting,
+notes, requires a successful CI run on `master` for the current commit, then runs
+[`scripts/validate.sh`](../scripts/validate.sh): formatting,
 Clippy, Rust tests, isolated installer/uninstaller tests, and analytics type
 checking and tests. Any failed check stops the release before the release commit
 is created.
