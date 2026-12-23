@@ -139,17 +139,16 @@ run `sudo ./uninstall.sh` from their installation bundle or a source checkout.
 See [uninstall details](docs/installation.md#uninstall-details) for shared resources
 that are deliberately retained.
 
-## Installer checks
+## Development checks
 
-Development and release validation require Python 3.9 or newer for isolated
-installer tests:
+Run the validation shared by CI and releases, which requires rustup, Bun, and
+Python 3.9 or newer:
 
 ```bash
-python3 tests/service_install.py
-python3 tests/install.py
+bash scripts/validate.sh
 ```
 
-These tests redirect installation paths into temporary directories and mock
+The installer tests redirect installation paths into temporary directories and mock
 systemd, account, and device administration. They do not access real input devices
 or change installed services. Python is not a daemon runtime requirement.
 

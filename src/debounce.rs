@@ -288,6 +288,7 @@ pub fn run_filter_loop(
 ///
 /// Logic for TARGET_KEY repeat (value == 2) and all other keys:
 ///   • Forward unconditionally.
+#[allow(clippy::too_many_arguments)]
 fn process_event(
     event: &InputEvent,
     key: KeyCode,
@@ -370,6 +371,7 @@ fn process_event(
 
 /// Apply the decision made by `process_event`, handling state updates and logging.
 /// Returns whether to forward the event.
+#[allow(clippy::too_many_arguments)]
 fn apply_decision(
     decision: EventDecision,
     event: &InputEvent,

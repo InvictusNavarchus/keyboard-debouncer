@@ -13,65 +13,70 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  linux-x86_64:
-    name: Linux x86_64 (musl)
+  validate:
+    name: Validate source
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    defaults:
-      run:
-        shell: bash
-    env:
-      TARGET: x86_64-unknown-linux-musl
-      # Compile bundled SQLite with musl; Rust uses its target's bundled runtime.
-      CC_x86_64_unknown_linux_musl: musl-gcc
-
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Set up Bun 1.4.x
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: "1.4.x"
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install --no-self-update
 
-      - name: Verify package version
+      # Backstops for a tag that did not come from cargo-release.
+      - name: Check the version and release notes
+        id: version
         run: |
-          [[ "$(bun --version)" == 1.4.* ]]
-          version=$(bun -e 'console.log(Bun.TOML.parse(await Bun.file("Cargo.toml").text()).package.version)')
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "Release tag $GITHUB_REF_NAME does not match Cargo version $version." >&2
-            exit 1
+          set -o pipefail
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "::error::Tag $GITHUB_REF_NAME does not match Cargo version $version."
+              exit 1
+            fi
+            bash scripts/release-notes.sh "$version" > /dev/null
           fi
-          printf 'PACKAGE_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Validate release notes
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
-        run: scripts/release-notes.sh "$PACKAGE_VERSION" > /dev/null
+      # Same version as ci.yml.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
 
-      - name: Test installation and packaging
-        run: |
-          python3 tests/service_install.py
-          python3 tests/install.py
+      - name: Validate
+        run: bash scripts/validate.sh
+
+  linux-x86_64:
+    name: Linux x86_64 (musl)
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TARGET: x86_64-unknown-linux-musl
+      PACKAGE_VERSION: ${{ needs.validate.outputs.version }}
+      # Compile bundled SQLite with musl; Rust uses its target's bundled runtime.
+      CC_x86_64_unknown_linux_musl: musl-gcc
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Rust and musl tools
         run: |
           sudo apt-get update
           sudo apt-get install --yes musl-tools
-          rustup toolchain install stable --profile minimal --target "$TARGET"
+          rustup toolchain install --no-self-update
+          rustup target add "$TARGET"
 
-      - name: Validate analytics with Bun
-        working-directory: scripts
-        run: |
-          bun install --frozen-lockfile
-          bun run --bun typecheck
-          bun run test
-
+      # Validation tests the host target; this covers the musl build that ships.
       - name: Test and build release binary
         run: |
-          cargo +stable test --locked --target "$TARGET"
-          cargo +stable build --release --locked --target "$TARGET"
+          cargo test --locked --target "$TARGET"
+          cargo build --release --locked --target "$TARGET"
 
       - name: Verify static binary
         run: |
@@ -90,7 +95,7 @@ jobs:
         run: bash scripts/package-release.sh "$PACKAGE_VERSION" "$TARGET"
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: keyboard-debouncer-linux-x86_64
           path: |
@@ -103,16 +108,17 @@ jobs:
     needs: linux-x86_64
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
       - name: Check out release tag
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Download build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true

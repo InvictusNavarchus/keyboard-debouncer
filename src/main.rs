@@ -152,7 +152,7 @@ fn setup_and_filter(
         live_stream,
         cfg.debounce.debounce_all,
     ) {
-        Err(e) if is_device_disconnected(&e) => Ok(()),
+        Err(e) if is_device_disconnected(e.as_ref()) => Ok(()),
         other => other,
     }
 }
@@ -163,8 +163,8 @@ fn setup_and_filter(
 /// Returns true for:
 /// - ENODEV (errno 19): device removed from running file descriptor
 /// - ENOENT (errno 2): device node deleted, can't open on reconnection attempt
-fn is_device_disconnected(err: &Box<dyn std::error::Error>) -> bool {
-    let mut current: Option<&dyn StdError> = Some(err.as_ref());
+fn is_device_disconnected(err: &(dyn StdError + 'static)) -> bool {
+    let mut current = Some(err);
     while let Some(err) = current {
         if let Some(io_err) = err.downcast_ref::<std::io::Error>() {
             match io_err.raw_os_error() {

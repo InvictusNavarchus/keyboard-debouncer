@@ -12,7 +12,7 @@ chore(release): {{version}}
 
 Release the changes documented in CHANGELOG.md as keyboard-debouncer {{version}}.
 """
-pre-release-hook = ["sh", "scripts/check-release.sh"]
+pre-release-hook = ["bash", "scripts/pre-release.sh"]
 
 [[pre-release-replacements]]
 file = "CHANGELOG.md"
