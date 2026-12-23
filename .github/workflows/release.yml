@@ -31,6 +31,7 @@ jobs:
       - name: Check the version and release notes
         id: version
         run: |
+          set -o pipefail
           version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             if [ "$GITHUB_REF_NAME" != "v$version" ]; then
