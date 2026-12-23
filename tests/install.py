@@ -43,6 +43,16 @@ elif name == "curl":
         source = pathlib.Path(os.environ["RELEASE_DIR"]) / url.rsplit("/", 1)[1]
         if not source.is_file(): sys.exit(22)
         shutil.copyfile(source, args[args.index("-o") + 1])
+elif name == "rustc":
+    print("rustc 1.0.0\nhost: mock-host")
+elif name == "cargo":
+    if "RUSTUP_TOOLCHAIN" in os.environ or not pathlib.Path("Cargo.toml").is_file(): sys.exit(99)
+    if os.environ.get("BUILD_FAILS"): sys.exit(101)
+    target = pathlib.Path(args[args.index("--target-dir") + 1]) / args[args.index("--target") + 1]
+    built = target / "release/keyboard-debouncer"
+    built.parent.mkdir(parents=True, exist_ok=True)
+    built.write_text("#!/bin/sh\necho fresh build\n")
+    built.chmod(0o755)
 elif name == "getent":
     print("kbd-debouncer:x:999:999:keyboard-debouncer daemon:/nonexistent:/usr/sbin/nologin")
 elif name == "pgrep":
@@ -81,7 +91,8 @@ class Installation(unittest.TestCase):
         self.bin = self.root / "bin"
         self.bin.mkdir()
         for name in ("id", "sudo", "uname", "systemctl", "curl", "modprobe",
-                     "useradd", "usermod", "userdel", "chown", "udevadm", "getent", "pgrep", "bun"):
+                     "useradd", "usermod", "userdel", "chown", "udevadm", "getent", "pgrep", "bun",
+                     "cargo", "rustc"):
             mock = self.bin / name
             mock.write_text(MOCK)
             mock.chmod(0o755)
@@ -90,6 +101,7 @@ class Installation(unittest.TestCase):
                         COMMAND_LOG=str(self.log), RELEASE_DIR=str(self.source / "dist"))
         self.env.pop("VERSION", None)
         self.env.pop("MOCK_ROOT", None)
+        self.env.pop("SUDO_UID", None)
         self.run_script("scripts/package-release.sh", VERSION, TARGET)
 
     def run_script(self, script="install.sh", *args, ok=True, env=None, directory=None):
@@ -135,6 +147,48 @@ class Installation(unittest.TestCase):
         shutil.copy2(self.binary, self.source / "keyboard-debouncer")
         self.run_script()
         self.assertFalse(any(c[0] == "curl" for c in self.commands()))
+
+    def make_checkout(self):
+        (self.source / "Cargo.toml").write_text("[package]\n")
+        stale = self.source / "target/release/keyboard-debouncer"
+        stale.parent.mkdir(parents=True)
+        stale.write_text("#!/bin/sh\necho stale build\n")
+        stale.chmod(0o755)
+        return self.system / "usr/local/bin/keyboard-debouncer"
+
+    def test_build_installs_the_fresh_binary_and_elevates_only_afterwards(self):
+        installed = self.make_checkout()
+        # run_script starts outside the checkout; the mock cargo requires being in it.
+        self.run_script("install.sh", "--build", env=dict(self.env, RUSTUP_TOOLCHAIN="nightly"))
+        self.assertIn("fresh build", installed.read_text())
+        names = [c[0] for c in self.commands()]
+        self.assertLess(names.index("cargo"), names.index("sudo"))
+        self.assertEqual(names.count("cargo"), 1)
+        self.assertNotIn("curl", names)
+        self.assertIn("--locked", next(c for c in self.commands() if c[0] == "cargo"))
+
+    def test_failed_build_changes_nothing_and_does_not_fall_back(self):
+        installed = self.make_checkout()
+        installed.write_text("previous version")
+        self.run_script("install.sh", "--build", env=dict(self.env, BUILD_FAILS="1"), ok=False)
+        self.assertEqual(installed.read_text(), "previous version")
+        self.assertFalse(any(c[0] in ("sudo", "curl") for c in self.commands()))
+
+    def test_build_rejects_conflicts_and_missing_source_before_compiling(self):
+        self.run_script("install.sh", "--build", ok=False)
+        self.make_checkout()
+        self.run_script("install.sh", "--build", "--binary", str(self.binary), ok=False)
+        self.run_script("install.sh", "--build", env=dict(self.env, VERSION="v" + VERSION), ok=False)
+        self.assertFalse(any(c[0] in ("cargo", "sudo", "curl") for c in self.commands()))
+
+    def test_build_rejects_sudo_from_a_user_but_allows_a_root_login(self):
+        installed = self.make_checkout()
+        root = dict(self.env, MOCK_ROOT="1")
+        result = self.run_script("install.sh", "--build", env=dict(root, SUDO_UID="1000"), ok=False)
+        self.assertIn("without sudo", result.stderr)
+        self.assertFalse(any(c[0] == "cargo" for c in self.commands()))
+        self.run_script("install.sh", "--build", env=root)
+        self.assertIn("fresh build", installed.read_text())
 
     def test_pinned_release_skips_latest_lookup(self):
         self.run_script(env=dict(self.env, VERSION="v" + VERSION))

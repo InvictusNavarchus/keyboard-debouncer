@@ -13,22 +13,24 @@
 # Once installed, the daemon itself runs strictly UNPRIVILEGED as 'kbd-debouncer'
 # with zero root access, sandboxed by systemd directives.
 #
-# With no --binary option, install the bundled executable or download the latest
-# release. Downloads and checksum verification run before requesting sudo.
-# Source builds are explicit: --binary ./target/release/keyboard-debouncer.
+# With no option, install the bundled executable or download the latest release.
+# Source builds are explicit: --build compiles this checkout. Downloads, checksum
+# verification, and builds run before requesting sudo.
 #
 set -euo pipefail
 
 REPO="InvictusNavarchus/keyboard-debouncer"
 BINARY_SOURCE=""
+BUILD=0
 TMP_DIR=""
 trap 'if [ -n "$TMP_DIR" ]; then rm -rf "$TMP_DIR"; fi' EXIT
 
 usage() {
-    echo "Usage: bash install.sh [--binary <PATH>]"
+    echo "Usage: bash install.sh [--build | --binary <PATH>]"
     echo ""
     echo "Downloads the latest release, or uses the executable beside this installer."
     echo "Run the same command again to update. VERSION=vX.Y.Z selects a release."
+    echo "  --build          Build this source checkout and install it."
     echo "  --binary <PATH>  Install a local binary, with no download."
     echo "  -h, --help       Print this help."
 }
@@ -40,6 +42,7 @@ die() {
 
 while [ $# -gt 0 ]; do
     case "$1" in
+        --build) BUILD=1; shift ;;
         --binary)
             [ $# -ge 2 ] && [ -n "$2" ] || die "--binary requires a path."
             BINARY_SOURCE="$2"
@@ -63,6 +66,31 @@ fi
 [ "$(uname -s)" = Linux ] || die "keyboard-debouncer only runs on Linux."
 command -v systemctl >/dev/null 2>&1 || die "systemd is required for service installation."
 
+if [ "$BUILD" -eq 1 ]; then
+    [ -z "$BINARY_SOURCE" ] || die "--build and --binary cannot be combined."
+    [ -z "${VERSION:-}" ] || die "--build installs this checkout; unset VERSION to use it."
+    [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/Cargo.toml" ] || die "--build requires running install.sh from a source checkout."
+    # Building through sudo leaves root-owned files in target/ that break later
+    # builds. A real root login owns its checkout, so it is allowed.
+    if [ "$(id -u)" -eq 0 ] && [ "${SUDO_UID:-0}" -ne 0 ]; then
+        die "Run --build without sudo; the installer requests it after building."
+    fi
+    for tool in cargo rustc; do
+        command -v "$tool" >/dev/null 2>&1 || die "$tool is required for --build. Install Rust: https://rustup.rs"
+    done
+    # rustup finds rust-toolchain.toml from the working directory, and an
+    # inherited RUSTUP_TOOLCHAIN would override it.
+    cd "$SCRIPT_DIR"
+    unset RUSTUP_TOOLCHAIN
+    # Cargo configuration can redirect both the target and the output directory.
+    # Set them explicitly so an older binary is never installed instead.
+    host=$(rustc -vV | sed -n 's/^host: //p')
+    [ -n "$host" ] || die "Could not determine the Rust host target."
+    echo "==> Building from source ($host)..."
+    cargo build --release --locked --target "$host" --target-dir "$SCRIPT_DIR/target"
+    BINARY_SOURCE="$SCRIPT_DIR/target/$host/release/keyboard-debouncer"
+fi
+
 if [ -z "$BINARY_SOURCE" ] && [ -z "${VERSION:-}" ] && [ -n "$SCRIPT_DIR" ] && [ -x "$SCRIPT_DIR/keyboard-debouncer" ]; then
     BINARY_SOURCE="$SCRIPT_DIR/keyboard-debouncer"
 fi
@@ -73,7 +101,7 @@ if [ -z "$BINARY_SOURCE" ]; then
     done
     case "$(uname -m)" in
         x86_64 | amd64) target=x86_64-unknown-linux-musl ;;
-        *) die "Prebuilt releases support Linux x86_64. Build from source and use --binary on other architectures." ;;
+        *) die "Prebuilt releases support Linux x86_64. On other architectures, use --build from a source checkout." ;;
     esac
     version="${VERSION:-latest}"
     if [ "$version" = latest ]; then
@@ -255,7 +283,7 @@ else
     echo "  1. Edit your settings: sudo nano /etc/debouncer.conf"
     if [ "$UNIT_MASKED" -eq 1 ]; then
         echo "     Service definition was not replaced because a mask is in force."
-        echo "     To activate, explicitly unmask and rerun this installer with the same --binary option first."
+        echo "     To activate, explicitly unmask and rerun this installer the same way first."
     fi
     echo "  2. Activation unchanged; when ready: sudo systemctl enable --now keyboard-debouncer"
     echo "     Enablement and drop-ins are preserved."

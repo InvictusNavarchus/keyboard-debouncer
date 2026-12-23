@@ -124,14 +124,17 @@ The installer downloads a release by default. To build from source instead:
 ```bash
 git clone https://github.com/InvictusNavarchus/keyboard-debouncer.git
 cd keyboard-debouncer
-cargo build --release --locked
-bash ./install.sh --binary ./target/release/keyboard-debouncer
+./install.sh --build
 ```
 
-`--binary` installs that local executable without downloading or compiling. The
-installer requests sudo when needed. It:
+`--build` compiles the checkout as it is, including local edits, with the pinned
+Rust toolchain. To update, run `git pull --ff-only` first. Run it without `sudo`:
+the installer requests it after the build succeeds, so a failed build changes
+nothing on the system. It cannot be combined with `--binary` or `VERSION`.
 
-- Installs the release binary to `/usr/local/bin/keyboard-debouncer`.
+The installer:
+
+- Installs the binary to `/usr/local/bin/keyboard-debouncer`.
 - Configures the `uinput` module to load at boot.
 - Creates the `kbd-debouncer` system user and adds it to the `input` group.
 - Grants the `input` group access to `/dev/uinput` through a udev rule.
@@ -147,7 +150,7 @@ masks and drop-ins survive updates, including empty-file masks, relative links
 to `/dev/null`, and runtime masks reported by systemd. A masked base unit is
 retained, and a runtime mask is not shadowed with a new persistent unit. Other
 symlink units are refused before replacement. To activate a masked installation,
-explicitly unmask it, rerun the installer with the same binary selection to
+explicitly unmask it, rerun the installer with the same options to
 create or update its service definition, then enable and start the service.
 The binary is staged on its destination
 filesystem and atomically replaced, so a running process keeps a complete old

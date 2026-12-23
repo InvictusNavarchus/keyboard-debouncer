@@ -19,8 +19,9 @@ see [the release guide](docs/releasing.md) for the release procedure.
   ownership does not prove the account is unused by other services. Configuration
   and history remain preserved unless explicitly purged.
 - Install and update the latest prebuilt release with one command, with mandatory
-  checksum verification before system setup. Source builds remain available with
-  an explicit local binary path.
+  checksum verification before system setup. Source builds are explicit:
+  `./install.sh --build` compiles and installs a checkout in one step, and
+  `--binary` still installs an existing executable.
 - Reports and uninstalling no longer require retaining a source checkout or
   extracted bundle: use `keyboard-debouncer-report` and
   `sudo keyboard-debouncer-uninstall` from any directory.
