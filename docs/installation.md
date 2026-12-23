@@ -163,8 +163,9 @@ permissions. The service runs as the unprivileged `kbd-debouncer` user with
 
 ### Installing a binary from another location
 
-By default, the installer uses `target/release/keyboard-debouncer`. To install a
-binary you built elsewhere or obtained separately:
+Without `--binary`, the installer uses the executable beside it in a release
+bundle, or downloads the latest release. It never picks up an existing build from
+`target/`. To install a binary you built elsewhere or obtained separately:
 
 ```bash
 sudo ./install.sh --binary /path/to/keyboard-debouncer
