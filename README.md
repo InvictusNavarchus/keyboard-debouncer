@@ -141,8 +141,8 @@ that are deliberately retained.
 
 ## Development checks
 
-Run every check used by CI and releases, which requires rustup, Bun, and Python
-3.9 or newer:
+Run the validation shared by CI and releases, which requires rustup, Bun, and
+Python 3.9 or newer:
 
 ```bash
 bash scripts/validate.sh

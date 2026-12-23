@@ -66,7 +66,8 @@ Clippy, Rust tests, isolated installer/uninstaller tests, and analytics type
 checking and tests. Any failed check stops the release before the release commit
 is created.
 
-`scripts/validate.sh` is the only list of checks. The
+`scripts/validate.sh` is the only list of source checks; the release workflow
+additionally tests, builds, and verifies the binary it ships. The
 [CI workflow](../.github/workflows/ci.yml) runs it on pull requests and every push
 to `master`, so failures specific to GitHub's runners appear before a tag is
 public, and the release workflow runs it again on the tagged source.
