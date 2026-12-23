@@ -59,7 +59,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --yes musl-tools
-          rustup toolchain install stable --profile minimal --target "$TARGET"
+          rustup toolchain install --no-self-update
+          rustup target add "$TARGET"
 
       - name: Validate analytics with Bun
         working-directory: scripts
@@ -70,8 +71,8 @@ jobs:
 
       - name: Test and build release binary
         run: |
-          cargo +stable test --locked --target "$TARGET"
-          cargo +stable build --release --locked --target "$TARGET"
+          cargo test --locked --target "$TARGET"
+          cargo build --release --locked --target "$TARGET"
 
       - name: Verify static binary
         run: |

@@ -22,8 +22,10 @@ Older Git tags have no corresponding published release notes in this changelog.
 
 ## Prerequisites
 
-- Linux with the Rust toolchain and C build tools described in the
-  [README](../README.md#prerequisites).
+- Linux with rustup and the C build tools described in the
+  [README](../README.md#prerequisites). Rust is pinned in
+  [`rust-toolchain.toml`](../rust-toolchain.toml) so a new stable release cannot
+  change results between a local run and GitHub. Upgrade it as its own change.
 - Python 3.9 or newer for the isolated installer, uninstaller, and packaging regression tests.
 - Bun and the analytics development dependencies:
   ```bash
@@ -120,7 +122,7 @@ may already have applied some changes.
 Pushing a `v*` tag triggers [Release](../.github/workflows/release.yml).
 The workflow checks out that tag, checks its Cargo version, installs the
 latest Bun 1.4.x patch, and runs the analytics type check and tests with Bun.
-It tests and builds the daemon for `x86_64-unknown-linux-musl` with stable Rust,
+It tests and builds the daemon for `x86_64-unknown-linux-musl` with the pinned Rust,
 then verifies the executable's version, help output, and static linkage.
 
 The workflow attaches a Linux x86_64 installation archive and its `.sha256` file
