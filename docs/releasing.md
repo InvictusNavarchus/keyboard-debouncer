@@ -27,11 +27,8 @@ Older Git tags have no corresponding published release notes in this changelog.
   [`rust-toolchain.toml`](../rust-toolchain.toml) so a new stable release cannot
   change results between a local run and GitHub. Upgrade it as its own change.
 - Python 3.9 or newer for the isolated installer, uninstaller, and packaging regression tests.
-- Bun and the analytics development dependencies:
-  ```bash
-  cd scripts
-  bun install --frozen-lockfile
-  ```
+- Bun 1.4 or newer. Validation installs the locked analytics development
+  dependencies itself.
 - `cargo-release` (this configuration was validated with 1.1.7).
 - Git commit/tag signing configured with an available signing key.
 - Permission to push `master` and version tags to `origin`.
@@ -59,10 +56,15 @@ cargo release 0.4.1
 
 This defaults to a dry run. Review the planned version, changelog replacements,
 commit, tag, and push. The pre-release hook refuses missing or empty release
-notes, then runs isolated installer/uninstaller tests with Python 3.9 or newer,
-Rust tests, analytics type checking and tests, a release build, and the binary's
-`--version` command. Any failed check stops the release before
-the release commit is created.
+notes, then runs [`scripts/validate.sh`](../scripts/validate.sh): formatting,
+Clippy, Rust tests, isolated installer/uninstaller tests, and analytics type
+checking and tests. Any failed check stops the release before the release commit
+is created.
+
+`scripts/validate.sh` is the only list of checks. The
+[CI workflow](../.github/workflows/ci.yml) runs it on pull requests and every push
+to `master`, so failures specific to GitHub's runners appear before a tag is
+public, and the release workflow runs it again on the tagged source.
 
 Dry runs leave the version and changelog unchanged, so their checks validate the
 current checkout. Execution repeats the checks after applying the version and
@@ -120,18 +122,17 @@ may already have applied some changes.
 ## Automatic binary builds
 
 Pushing a `v*` tag triggers [Release](../.github/workflows/release.yml).
-The workflow checks out that tag, checks its Cargo version, installs the
-latest Bun 1.4.x patch, and runs the analytics type check and tests with Bun.
-It tests and builds the daemon for `x86_64-unknown-linux-musl` with the pinned Rust,
-then verifies the executable's version, help output, and static linkage.
+The workflow checks out that tag, checks its Cargo version and release notes, and
+runs `scripts/validate.sh`. Only then does it test and build the daemon for
+`x86_64-unknown-linux-musl` with the pinned Rust, and verify the executable's
+version, help output, and static linkage.
 
 The workflow attaches a Linux x86_64 installation archive and its `.sha256` file
 to the draft release. The archive contains the binary, installer, uninstaller,
 systemd unit, example configuration, documentation, license, and Bun reporting
 helpers. `scripts/package-release.sh` selects those files explicitly, excluding
 Rust source, tests, and development tooling. GitHub supplies the automatic source
-archives separately. Installation and packaging regressions run with
-`python3 tests/install.py` before the build. All assets are attached before publication, including when
+archives separately. All assets are attached before publication, including when
 GitHub immutable releases are enabled.
 
 Builds use read access; only the publication job receives `contents: write` on
