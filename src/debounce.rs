@@ -8,37 +8,6 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-// ── configuration ────────────────────────────────────────────────────────────
-
-/// Default debounce window. Any DN event for a TARGET_KEY arriving within this
-/// duration after the *last forwarded* UP is treated as chatter and dropped
-/// (together with its matching UP).
-///
-/// From the log analysis: bounce intervals were 7–20 ms, real inter-key gaps
-/// are well above 30 ms even at 150 WPM. Personal test data shows bounce range
-/// 6–17.9 ms; 30 ms is a safe baseline.
-pub const DEFAULT_THRESHOLD_MS: u64 = 30;
-
-/// Extended debounce window used after a short hold (hold in `[MICRO_HOLD, SHORT_HOLD)`).
-/// Catches the slower bounce mode where partial contact is followed by
-/// re-engagement at 33–100 ms later.
-pub const DEFAULT_EXTENDED_THRESHOLD_MS: u64 = 100;
-
-/// Hold duration threshold for a "short" press. Holds in `[MICRO_HOLD_THRESHOLD_MS,
-/// SHORT_HOLD_THRESHOLD_MS)` arm the extended debounce window for the next cycle.
-/// Set to 70 ms to also catch medium bounces (59–63 ms observed in hardware data).
-pub const DEFAULT_SHORT_HOLD_THRESHOLD_MS: u64 = 70;
-
-/// Hold duration below which a press is classified as hardware ghost contact.
-/// No human holds a key for less than this; sub-threshold holds arm the
-/// maximum lockout window for the next cycle.
-pub const DEFAULT_MICRO_HOLD_THRESHOLD_MS: u64 = 20;
-
-/// Debounce window after a micro hold. Since micro holds indicate pure hardware
-/// chatter rather than a real press, a long lockout is safe and necessary.
-/// Covers the observed 79–99 ms bounce gaps that follow 3–11 ms ghost contacts.
-pub const DEFAULT_MICRO_EXTENDED_THRESHOLD_MS: u64 = 150;
-
 // ── hold tier ────────────────────────────────────────────────────────────────
 
 /// Classifies the duration of the last forwarded keypress to select how
