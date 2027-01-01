@@ -11,12 +11,12 @@ mod cli;
 mod config;
 mod debounce;
 mod device;
+mod filter;
 mod tracker;
 mod watch;
 
-use chrono::{Local, Timelike};
 use cli::CliAction;
-use debounce::run_filter_loop;
+use filter::run_filter_loop;
 use std::time::Duration;
 
 // ── entry point ───────────────────────────────────────────────────────────────
@@ -135,18 +135,4 @@ fn setup_and_filter(
         Err(e) if device::is_device_disconnected(e.as_ref()) => Ok(()),
         other => other,
     }
-}
-
-// ── helpers ───────────────────────────────────────────────────────────────────
-
-/// Returns a local wall-clock timestamp string: `HH:MM:SS.mmm`
-pub fn fmt_ts_from(now: std::time::SystemTime) -> String {
-    let now: chrono::DateTime<Local> = now.into();
-    format!(
-        "{:02}:{:02}:{:02}.{:03}",
-        now.hour(),
-        now.minute(),
-        now.second(),
-        now.timestamp_subsec_millis()
-    )
 }
