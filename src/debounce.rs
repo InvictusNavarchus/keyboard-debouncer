@@ -1,6 +1,5 @@
 //! Keyboard debounce logic: state management, decision making, and event filtering.
 
-use crate::tracker::EventTiming;
 use crate::watch::{LiveStream, LogLine};
 use evdev::{uinput::VirtualDevice, Device, EventSummary, InputEvent, KeyCode};
 use std::{
@@ -25,6 +24,15 @@ enum HoldTier {
     Normal,
     Short,
     Micro,
+}
+
+// ── event timing ──────────────────────────────────────────────────────────────
+
+/// Durations measured once from the event's monotonic capture.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct EventTiming {
+    pub gap: Option<Duration>,
+    pub hold: Option<Duration>,
 }
 
 // ── per-key debounce state ────────────────────────────────────────────────────
