@@ -8,7 +8,7 @@
 #   - Registering the 'uinput' kernel module at boot (/etc/modules-load.d/)
 #   - Creating the dedicated unprivileged system user ('kbd-debouncer')
 #   - Setting udev device permissions for /dev/uinput
-#   - Installing the systemd service to /etc/systemd/system/
+#   - Installing the systemd service to /usr/local/lib/systemd/system/
 #
 # Once installed, the daemon itself runs strictly UNPRIVILEGED as 'kbd-debouncer'
 # with zero root access, sandboxed by systemd directives.
@@ -150,25 +150,37 @@ UDEV_RULE_PATH=/etc/udev/rules.d/99-keyboard-debouncer.rules
 LEGACY_UDEV_RULE_PATH=/etc/udev/rules.d/99-uinput.rules
 UDEV_RULE_CONTENT='KERNEL=="uinput", GROUP="input", MODE="0660"'
 
-# Preserve operator masks and refuse to overwrite foreign unit links.
-UNIT_PATH=/etc/systemd/system/keyboard-debouncer.service
+# The base unit lives below /etc so that operators can mask or override it there.
+# Releases through v0.5.0 installed it directly in /etc, where `systemctl mask`
+# fails because the unit file already occupies the mask's path.
+UNIT_PATH=/usr/local/lib/systemd/system/keyboard-debouncer.service
+ADMIN_UNIT_DIR=/etc/systemd/system
+LEGACY_UNIT_PATH="$ADMIN_UNIT_DIR/keyboard-debouncer.service"
+
+# Preserve operator masks and refuse to overwrite or bypass foreign units.
 UNIT_MASKED=0
 if command -v systemctl >/dev/null 2>&1; then
     UNIT_STATE=$(systemctl is-enabled keyboard-debouncer.service 2>/dev/null || true)
     case "$UNIT_STATE" in masked|masked-runtime) UNIT_MASKED=1 ;; esac
 fi
-if [ -L "$UNIT_PATH" ]; then
-    if [ "$(readlink -f "$UNIT_PATH")" = /dev/null ]; then
-        UNIT_MASKED=1
-    else
-        echo "Error: Refusing to replace symlink unit $UNIT_PATH." >&2
-        exit 1
-    fi
-elif [ -e "$UNIT_PATH" ] && [ ! -f "$UNIT_PATH" ]; then
+if [ -L "$UNIT_PATH" ] || { [ -e "$UNIT_PATH" ] && [ ! -f "$UNIT_PATH" ]; }; then
     echo "Error: Refusing to replace non-regular unit $UNIT_PATH." >&2
     exit 1
-elif [ -f "$UNIT_PATH" ] && [ ! -s "$UNIT_PATH" ]; then
-    UNIT_MASKED=1
+fi
+RETIRE_LEGACY_UNIT=0
+if [ -L "$LEGACY_UNIT_PATH" ]; then
+    if [ "$(readlink -f "$LEGACY_UNIT_PATH")" = /dev/null ]; then
+        UNIT_MASKED=1
+    else
+        echo "Error: Refusing to replace symlink unit $LEGACY_UNIT_PATH." >&2
+        exit 1
+    fi
+elif [ -f "$LEGACY_UNIT_PATH" ]; then
+    # An empty unit file is a mask; anything else came from an older installer.
+    if [ -s "$LEGACY_UNIT_PATH" ]; then RETIRE_LEGACY_UNIT=1; else UNIT_MASKED=1; fi
+elif [ -e "$LEGACY_UNIT_PATH" ]; then
+    echo "Error: Refusing to replace non-regular unit $LEGACY_UNIT_PATH." >&2
+    exit 1
 fi
 
 echo "==> Installing binary to /usr/local/bin..."
@@ -248,9 +260,21 @@ install -D -m 755 scripts/report.sh /usr/local/bin/keyboard-debouncer-report
 install -D -m 755 uninstall.sh /usr/local/bin/keyboard-debouncer-uninstall
 
 echo "==> Installing systemd service..."
-if [ "$UNIT_MASKED" -eq 0 ]; then
-    install -D -m 644 keyboard-debouncer.service "$UNIT_PATH"
-else
+install -D -m 644 keyboard-debouncer.service "$UNIT_PATH"
+if [ "$RETIRE_LEGACY_UNIT" -eq 1 ]; then
+    # Repoint existing startup links instead of re-enabling, which would discard
+    # an operator's choice of targets. Remove the old unit last: until then it
+    # still takes precedence, so an interrupted migration can simply be rerun.
+    for link in "$ADMIN_UNIT_DIR"/*.wants/keyboard-debouncer.service \
+        "$ADMIN_UNIT_DIR"/*.requires/keyboard-debouncer.service; do
+        if [ -L "$link" ] && [ "$(readlink -f "$link")" = "$(readlink -f "$LEGACY_UNIT_PATH")" ]; then
+            ln -sfn "$UNIT_PATH" "$link"
+        fi
+    done
+    rm -f "$LEGACY_UNIT_PATH"
+    echo "    Moved the unit from $LEGACY_UNIT_PATH to $UNIT_PATH."
+fi
+if [ "$UNIT_MASKED" -eq 1 ]; then
     echo "    Existing service mask preserved."
 fi
 
@@ -282,8 +306,8 @@ else
     echo "Next steps:"
     echo "  1. Edit your settings: sudo nano /etc/debouncer.conf"
     if [ "$UNIT_MASKED" -eq 1 ]; then
-        echo "     Service definition was not replaced because a mask is in force."
-        echo "     To activate, explicitly unmask and rerun this installer the same way first."
+        echo "     The service is masked. To activate it, unmask it first:"
+        echo "       sudo systemctl unmask keyboard-debouncer"
     fi
     echo "  2. Activation unchanged; when ready: sudo systemctl enable --now keyboard-debouncer"
     echo "     Enablement and drop-ins are preserved."

@@ -11,7 +11,10 @@ see [the release guide](docs/releasing.md) for the release procedure.
   Executables are atomically replaced and only an active, unmasked daemon is
   restarted; fresh activation remains explicit.
   Empty-file masks, relative `/dev/null` links, and runtime masks are preserved.
-  After explicitly unmasking, rerun installation before enabling the service.
+- The systemd unit moves from `/etc/systemd/system` to
+  `/usr/local/lib/systemd/system`, so `systemctl mask` works. Updating migrates an
+  existing unit and keeps its enablement and drop-ins. Direct edits to the old
+  file are replaced, as in earlier updates; use drop-ins instead.
 - Installation preserves existing `/usr/local/bin` directory permissions and
   creates missing binary-directory parents with traversable permissions even
   under a restrictive root umask.

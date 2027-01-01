@@ -46,7 +46,7 @@ class ServiceInstallation(unittest.TestCase):
             p.chmod(0o755)
         for name in ['install.sh', 'uninstall.sh']:
             text = (REPO / name).read_text()
-            for prefix in ['/usr/local/bin', '/usr/local/share', '/etc', '/var/lib']:
+            for prefix in ['/usr/local/bin', '/usr/local/lib', '/usr/local/share', '/etc', '/var/lib']:
                 text = text.replace(prefix, str(self.host) + prefix)
             text = text.replace('${EUID:-$(id -u)}', '0').replace('"$(id -u)"', '"0"')
             (self.checkout / name).write_text(text)
@@ -60,8 +60,10 @@ class ServiceInstallation(unittest.TestCase):
         binary.write_text('#!/bin/sh\nexit 0\n')
         binary.chmod(0o755)
         self.binary = binary
-        self.unit = self.host / 'etc/systemd/system/keyboard-debouncer.service'
-        self.unit.parent.mkdir(parents=True)
+        self.unit = self.host / 'usr/local/lib/systemd/system/keyboard-debouncer.service'
+        # Operator masks and drop-ins live here, as did the unit through v0.5.0.
+        self.admin_unit = self.host / 'etc/systemd/system/keyboard-debouncer.service'
+        self.admin_unit.parent.mkdir(parents=True)
         self.env = dict(os.environ, PATH=str(self.tools)+':'+os.environ['PATH'], COMMAND_LOG=str(self.log))
 
     def commands(self):
@@ -84,7 +86,7 @@ class ServiceInstallation(unittest.TestCase):
         self.assertNotIn('try-restart', actions)
 
     def test_active_update_restarts_without_enabling_and_keeps_dropins(self):
-        override = self.unit.parent / 'keyboard-debouncer.service.d/override.conf'
+        override = self.admin_unit.parent / 'keyboard-debouncer.service.d/override.conf'
         override.parent.mkdir()
         override.write_text('[Service]\nNice=10\n')
         self.install(ACTIVE='1')
@@ -93,15 +95,15 @@ class ServiceInstallation(unittest.TestCase):
         self.assertEqual(override.read_text(), '[Service]\nNice=10\n')
 
     def test_enabled_update_preserves_startup_independently_from_activity(self):
-        self.unit.write_bytes((REPO / 'keyboard-debouncer.service').read_bytes())
-        enabled = self.unit.parent / 'multi-user.target.wants/keyboard-debouncer.service'
+        self.install()
+        enabled = self.admin_unit.parent / 'multi-user.target.wants/keyboard-debouncer.service'
         enabled.parent.mkdir()
-        enabled.symlink_to('../keyboard-debouncer.service')
+        enabled.symlink_to(self.unit)
         for active in ['', '1']:
             with self.subTest(active=bool(active)):
                 self.log.unlink(missing_ok=True)
                 self.install(ACTIVE=active, ENABLED_LINK=str(enabled))
-                self.assertEqual(os.readlink(enabled), '../keyboard-debouncer.service')
+                self.assertEqual(os.readlink(enabled), str(self.unit))
                 actions = [c[1] for c in self.commands() if c[0] == 'systemctl']
                 self.assertNotIn('enable', actions)
                 self.assertNotIn('disable', actions)
@@ -120,13 +122,13 @@ class ServiceInstallation(unittest.TestCase):
         self.assertLess(stop, disable)
 
     def test_mask_is_preserved_and_foreign_unit_symlink_is_rejected(self):
-        self.unit.symlink_to('/dev/null')
+        self.admin_unit.symlink_to('/dev/null')
         self.install()
-        self.assertEqual(os.readlink(self.unit), '/dev/null')
-        self.unit.unlink()
+        self.assertEqual(os.readlink(self.admin_unit), '/dev/null')
+        self.admin_unit.unlink()
         foreign = self.root / 'foreign.service'
         foreign.write_text('operator unit')
-        self.unit.symlink_to(foreign)
+        self.admin_unit.symlink_to(foreign)
         installed = self.host / 'usr/local/bin/keyboard-debouncer'
         before = installed.read_bytes()
         self.install(ok=False)
@@ -134,33 +136,67 @@ class ServiceInstallation(unittest.TestCase):
         self.assertEqual(foreign.read_text(), 'operator unit')
 
     def test_empty_file_mask_is_preserved_without_restart(self):
-        self.unit.touch()
+        self.admin_unit.touch()
         self.install(ACTIVE='1')
-        self.assertEqual(self.unit.read_bytes(), b'')
+        self.assertEqual(self.admin_unit.read_bytes(), b'')
         self.assertFalse(any(c[:2] == ['systemctl', 'try-restart'] for c in self.commands()))
 
     def test_relative_mask_is_preserved(self):
-        target = os.path.relpath('/dev/null', self.unit.parent)
-        self.unit.symlink_to(target)
+        target = os.path.relpath('/dev/null', self.admin_unit.parent)
+        self.admin_unit.symlink_to(target)
         self.install()
-        self.assertEqual(os.readlink(self.unit), target)
+        self.assertEqual(os.readlink(self.admin_unit), target)
 
     def test_runtime_mask_is_not_shadowed_by_a_new_persistent_unit(self):
         runtime = self.host / 'run/systemd/system/keyboard-debouncer.service'
         runtime.parent.mkdir(parents=True)
         runtime.symlink_to('/dev/null')
         self.install(UNIT_STATE='masked-runtime', ACTIVE='1')
-        self.assertFalse(self.unit.exists())
+        # /run outranks /usr/local/lib, but a unit in /etc would defeat the mask.
+        self.assertFalse(self.admin_unit.exists())
         self.assertEqual(os.readlink(runtime), '/dev/null')
         self.assertFalse(any(c[:2] == ['systemctl', 'try-restart'] for c in self.commands()))
 
-    def test_masked_first_install_requires_reinstall_after_unmasking(self):
-        self.unit.symlink_to('/dev/null')
+    def test_masked_first_install_is_ready_after_unmasking(self):
+        self.admin_unit.symlink_to('/dev/null')
         result = self.install()
-        self.assertIn('rerun', result.stdout.lower())
-        self.unit.unlink()  # Simulate the explicit operator unmask.
-        self.install()
+        self.assertIn('systemctl unmask', result.stdout)
+        self.admin_unit.unlink()  # Simulate the explicit operator unmask.
         self.assertEqual(self.unit.read_bytes(), (REPO / 'keyboard-debouncer.service').read_bytes())
+
+    def test_update_moves_legacy_unit_and_keeps_startup_links_and_dropins(self):
+        self.admin_unit.write_text('[Unit]\nDescription=older release\n')
+        override = self.admin_unit.parent / 'keyboard-debouncer.service.d/override.conf'
+        override.parent.mkdir()
+        override.write_text('[Service]\nNice=10\n')
+        links = {}
+        for target, destination in [('multi-user', str(self.admin_unit)), ('custom', '../keyboard-debouncer.service')]:
+            link = self.admin_unit.parent / f'{target}.target.wants/keyboard-debouncer.service'
+            link.parent.mkdir()
+            link.symlink_to(destination)
+            links[target] = link
+        self.install(ACTIVE='1')
+        self.assertFalse(self.admin_unit.exists())
+        self.assertEqual(self.unit.read_bytes(), (REPO / 'keyboard-debouncer.service').read_bytes())
+        for link in links.values():
+            self.assertEqual(os.readlink(link), str(self.unit))
+        self.assertEqual(override.read_text(), '[Service]\nNice=10\n')
+        actions = [c[1] for c in self.commands() if c[0] == 'systemctl']
+        self.assertLess(actions.index('daemon-reload'), actions.index('try-restart'))
+        self.assertNotIn('enable', actions)
+
+    def test_moving_a_disabled_legacy_unit_does_not_enable_it(self):
+        self.admin_unit.write_text('[Unit]\nDescription=older release\n')
+        self.install()
+        self.assertFalse(self.admin_unit.exists())
+        self.assertFalse(list(self.admin_unit.parent.glob('*.wants/*')))
+
+    def test_uninstall_removes_a_legacy_unit(self):
+        self.admin_unit.write_text('[Unit]\nDescription=older release\n')
+        p = subprocess.run(['bash', str(self.checkout / 'uninstall.sh')],
+                           env=self.env, capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stdout+p.stderr)
+        self.assertFalse(self.admin_unit.exists())
 
     def test_uninstall_preserves_account_data_and_lingering(self):
         self.install()

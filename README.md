@@ -119,8 +119,7 @@ curl -fsSL https://raw.githubusercontent.com/InvictusNavarchus/keyboard-debounce
 
 Your `/etc/debouncer.conf` and tracking database are preserved. The installer
 restarts an active service to load the new binary. An inactive service remains
-inactive; enablement, masks, and drop-ins are preserved. Masked base units are
-not overwritten. Use `sudo systemctl edit keyboard-debouncer` for persistent
+inactive; enablement, masks, and drop-ins are preserved. Use `sudo systemctl edit keyboard-debouncer` for persistent
 service customization. Check `keyboard-debouncer --version` and the startup
 logs to verify the upgrade.
 

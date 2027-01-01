@@ -18,7 +18,9 @@ set -euo pipefail
 
 SERVICE_NAME=keyboard-debouncer
 BINARY_PATH=/usr/local/bin/keyboard-debouncer
-UNIT_PATH=/etc/systemd/system/keyboard-debouncer.service
+UNIT_PATH=/usr/local/lib/systemd/system/keyboard-debouncer.service
+# Releases through v0.5.0 installed the unit here.
+LEGACY_UNIT_PATH=/etc/systemd/system/keyboard-debouncer.service
 CONFIG_PATH=/etc/debouncer.conf
 STATE_DIR=/var/lib/keyboard-debouncer
 DAEMON_USER=kbd-debouncer
@@ -111,10 +113,12 @@ if command -v pgrep >/dev/null 2>&1 && pgrep -f "$BINARY_PATH" >/dev/null 2>&1; 
     echo "" >&2
 fi
 
-if [ -f "$UNIT_PATH" ]; then
-    echo "==> Removing $UNIT_PATH..."
-    rm -f "$UNIT_PATH"
-fi
+for unit in "$UNIT_PATH" "$LEGACY_UNIT_PATH"; do
+    if [ -f "$unit" ]; then
+        echo "==> Removing $unit..."
+        rm -f "$unit"
+    fi
+done
 if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload
     # Clears a lingering 'failed' state so the removed unit stops showing up in

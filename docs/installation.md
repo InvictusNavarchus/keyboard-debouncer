@@ -140,18 +140,24 @@ The installer:
 - Grants the `input` group access to `/dev/uinput` through a udev rule.
 - Creates `/etc/debouncer.conf` from your local `debouncer.conf`, if present,
   otherwise from the example. An existing `/etc/debouncer.conf` is preserved.
-- Installs the [systemd unit](../keyboard-debouncer.service), reloads systemd,
-  and restarts the service if it is already running.
+- Installs the [systemd unit](../keyboard-debouncer.service) to
+  `/usr/local/lib/systemd/system/`, reloads systemd, and restarts the service if
+  it is already running.
 
 On a fresh installation, edit `/etc/debouncer.conf` and enable the service as
 shown in the README. The installer does not start an inactive service or change
 enablement. Existing
 masks and drop-ins survive updates, including empty-file masks, relative links
-to `/dev/null`, and runtime masks reported by systemd. A masked base unit is
-retained, and a runtime mask is not shadowed with a new persistent unit. Other
-symlink units are refused before replacement. To activate a masked installation,
-explicitly unmask it, rerun the installer with the same options to
-create or update its service definition, then enable and start the service.
+to `/dev/null`, and runtime masks reported by systemd. The unit is still updated
+while masked, because masks live in directories that take precedence over it. To
+activate a masked installation, run `sudo systemctl unmask keyboard-debouncer`,
+then enable and start the service. Other symlink units are refused before
+replacement.
+
+Releases through v0.5.0 installed the unit in `/etc/systemd/system`, where it
+blocked `systemctl mask`. Updating moves it, including any direct edits to that
+file being replaced, and repoints existing startup links. Keep customizations in
+drop-ins (`sudo systemctl edit keyboard-debouncer`); those stay in `/etc`.
 The binary is staged on its destination
 filesystem and atomically replaced, so a running process keeps a complete old
 executable until the documented restart.
@@ -303,7 +309,8 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 ### 6 — Install and enable the service
 
 ```bash
-sudo install -m 644 keyboard-debouncer.service /etc/systemd/system/
+sudo install -D -m 644 keyboard-debouncer.service \
+    /usr/local/lib/systemd/system/keyboard-debouncer.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now keyboard-debouncer
 ```
