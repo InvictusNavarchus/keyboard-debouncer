@@ -7,6 +7,7 @@
 //!   Physical keyboard → /dev/input/eventX  (grabbed exclusively)
 //!       ↓  [this daemon]
 //!   Virtual keyboard  → /dev/input/eventY  (seen by X11/Wayland/apps)
+mod cli;
 mod config;
 mod debounce;
 mod device;
@@ -14,6 +15,7 @@ mod tracker;
 mod watch;
 
 use chrono::{Local, Timelike};
+use cli::CliAction;
 use debounce::run_filter_loop;
 use std::time::Duration;
 
@@ -27,8 +29,25 @@ fn main() {
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let mut cfg = config::parse_args()?;
+    match cli::parse_cli_args(std::env::args().skip(1))? {
+        CliAction::Help => {
+            cli::print_help();
+            Ok(())
+        }
+        CliAction::Version => {
+            println!("keyboard-debouncer {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        CliAction::Watch { log_forward } => watch::run_client(log_forward),
+        CliAction::Run {
+            config_path,
+            log_forward,
+        } => run_daemon(config::load(config_path, log_forward)?),
+    }
+}
 
+/// Filter the configured keyboard until a fatal error, reconnecting when it is unplugged.
+fn run_daemon(mut cfg: config::Config) -> Result<(), Box<dyn std::error::Error>> {
     println!("keyboard-debouncer {} starting", env!("CARGO_PKG_VERSION"));
     println!("  target keys: {:?}", cfg.keys);
     println!("  debounce all: {}", cfg.debounce.debounce_all);
