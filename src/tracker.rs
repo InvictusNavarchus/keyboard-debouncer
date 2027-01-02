@@ -1,17 +1,11 @@
 use crate::config::DebounceConfig;
+use crate::debounce::EventTiming;
 use evdev::KeyCode;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::PathBuf;
 use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
-
-/// Durations measured once from the event's monotonic capture.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct EventTiming {
-    pub gap: Option<Duration>,
-    pub hold: Option<Duration>,
-}
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug)]
 pub struct TrackEvent {
@@ -284,6 +278,7 @@ fn record_events(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     fn config() -> DebounceConfig {
         DebounceConfig {
